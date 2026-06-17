@@ -1,101 +1,11 @@
-import React, { useState } from "react";
-import { useQuery, useMutation } from "@apollo/client/react";
-import { gql } from "@apollo/client";
+import React, { useState, useEffect } from "react";
 
-// Simple GraphQL Queries and Mutations
-const GET_ALL_DATA = gql`
-  query GetAllData {
-    getAllUsers {
-      id
-      name
-      email
-    }
-    getAllPosts {
-      id
-      title
-      content
-      user {
-        id
-        name
-      }
-    }
-    getAllComments {
-      id
-      text
-      user {
-        id
-        name
-      }
-      post {
-        id
-        title
-      }
-    }
-  }
-`;
-
-const ADD_USER = gql`
-  mutation AddUser($name: String!, $email: String!) {
-    addUser(name: $name, email: $email) {
-      id
-      name
-      email
-    }
-  }
-`;
-
-const DELETE_USER = gql`
-  mutation DeleteUser($id: ID!) {
-    deleteUser(id: $id) {
-      id
-    }
-  }
-`;
-
-const ADD_POST = gql`
-  mutation AddPost($title: String!, $content: String!, $userId: ID!) {
-    addPost(title: $title, content: $content, userId: $userId) {
-      id
-      title
-    }
-  }
-`;
-
-const DELETE_POST = gql`
-  mutation DeletePost($id: ID!) {
-    deletePost(id: $id) {
-      id
-    }
-  }
-`;
-
-const ADD_COMMENT = gql`
-  mutation AddComment($text: String!, $userId: ID!, $postId: ID!) {
-    addComment(text: $text, userId: $userId, postId: $postId) {
-      id
-      text
-    }
-  }
-`;
-
-const DELETE_COMMENT = gql`
-  mutation DeleteComment($id: ID!) {
-    deleteComment(id: $id) {
-      id
-    }
-  }
-`;
+const GRAPHQL_ENDPOINT = "http://localhost:4000/";
 
 export default function App() {
-  const { loading, error, data } = useQuery(GET_ALL_DATA);
-
-  // Mutations
-  const [addUser] = useMutation(ADD_USER, { refetchQueries: [{ query: GET_ALL_DATA }] });
-  const [deleteUser] = useMutation(DELETE_USER, { refetchQueries: [{ query: GET_ALL_DATA }] });
-  const [addPost] = useMutation(ADD_POST, { refetchQueries: [{ query: GET_ALL_DATA }] });
-  const [deletePost] = useMutation(DELETE_POST, { refetchQueries: [{ query: GET_ALL_DATA }] });
-  const [addComment] = useMutation(ADD_COMMENT, { refetchQueries: [{ query: GET_ALL_DATA }] });
-  const [deleteComment] = useMutation(DELETE_COMMENT, { refetchQueries: [{ query: GET_ALL_DATA }] });
+  const [data, setData] = useState({ getAllUsers: [], getAllPosts: [], getAllComments: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   // Form states
   const [userName, setUserName] = useState("");
@@ -109,50 +19,178 @@ export default function App() {
   const [commentUserId, setCommentUserId] = useState("");
   const [commentPostId, setCommentPostId] = useState("");
 
-  const handleAddUser = async (e) => {
+  // Fetch all data from GraphQL API
+  const fetchData = async () => {
+    const query = `
+      query GetAllData {
+        getAllUsers {
+          id
+          name
+          email
+        }
+        getAllPosts {
+          id
+          title
+          content
+          user {
+            id
+            name
+          }
+        }
+        getAllComments {
+          id
+          text
+          user {
+            id
+            name
+          }
+          post {
+            id
+            title
+          }
+        }
+      }
+    `;
+
+    try {
+      const res = await fetch(GRAPHQL_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query }),
+      });
+      const json = await res.json();
+      if (json.errors) {
+        throw new Error(json.errors[0].message);
+      }
+      setData(json.data || { getAllUsers: [], getAllPosts: [], getAllComments: [] });
+      setError(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  // Helper helper to send mutations
+  const runMutation = async (mutation, variables = {}) => {
+    try {
+      setLoading(true);
+      const res = await fetch(GRAPHQL_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: mutation, variables }),
+      });
+      const json = await res.json();
+      if (json.errors) {
+        throw new Error(json.errors[0].message);
+      }
+      await fetchData();
+    } catch (err) {
+      alert("Mutation error: " + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Actions
+  const handleAddUser = (e) => {
     e.preventDefault();
     if (!userName || !userEmail) return;
-    try {
-      await addUser({ variables: { name: userName, email: userEmail } });
-      setUserName("");
-      setUserEmail("");
-    } catch (err) {
-      alert(err.message);
-    }
+    const mutation = `
+      mutation AddUser($name: String!, $email: String!) {
+        addUser(name: $name, email: $email) {
+          id
+        }
+      }
+    `;
+    runMutation(mutation, { name: userName, email: userEmail });
+    setUserName("");
+    setUserEmail("");
   };
 
-  const handleAddPost = async (e) => {
+  const handleAddPost = (e) => {
     e.preventDefault();
-    const userId = postUserId || data?.getAllUsers[0]?.id;
-    if (!postTitle || !postContent || !userId) return;
-    try {
-      await addPost({ variables: { title: postTitle, content: postContent, userId } });
-      setPostTitle("");
-      setPostContent("");
-    } catch (err) {
-      alert(err.message);
+    const userId = postUserId || data.getAllUsers[0]?.id;
+    if (!postTitle || !postContent || !userId) {
+      alert("Please enter a title, content, and select an author.");
+      return;
     }
+    const mutation = `
+      mutation AddPost($title: String!, $content: String!, $userId: ID!) {
+        addPost(title: $title, content: $content, userId: $userId) {
+          id
+        }
+      }
+    `;
+    runMutation(mutation, { title: postTitle, content: postContent, userId });
+    setPostTitle("");
+    setPostContent("");
   };
 
-  const handleAddComment = async (e) => {
+  const handleAddComment = (e) => {
     e.preventDefault();
-    const userId = commentUserId || data?.getAllUsers[0]?.id;
-    const postId = commentPostId || data?.getAllPosts[0]?.id;
-    if (!commentText || !userId || !postId) return;
-    try {
-      await addComment({ variables: { text: commentText, userId, postId } });
-      setCommentText("");
-    } catch (err) {
-      alert(err.message);
+    const userId = commentUserId || data.getAllUsers[0]?.id;
+    const postId = commentPostId || data.getAllPosts[0]?.id;
+    if (!commentText || !userId || !postId) {
+      alert("Please enter text, select a user, and select a post.");
+      return;
     }
+    const mutation = `
+      mutation AddComment($text: String!, $userId: ID!, $postId: ID!) {
+        addComment(text: $text, userId: $userId, postId: $postId) {
+          id
+        }
+      }
+    `;
+    runMutation(mutation, { text: commentText, userId, postId });
+    setCommentText("");
   };
 
-  if (loading) return <div>Loading data...</div>;
-  if (error) return <div>Error connecting to server: {error.message}</div>;
+  const handleDeleteUser = (id) => {
+    const mutation = `
+      mutation DeleteUser($id: ID!) {
+        deleteUser(id: $id) {
+          id
+        }
+      }
+    `;
+    runMutation(mutation, { id });
+  };
+
+  const handleDeletePost = (id) => {
+    const mutation = `
+      mutation DeletePost($id: ID!) {
+        deletePost(id: $id) {
+          id
+        }
+      }
+    `;
+    runMutation(mutation, { id });
+  };
+
+  const handleDeleteComment = (id) => {
+    const mutation = `
+      mutation DeleteComment($id: ID!) {
+        deleteComment(id: $id) {
+          id
+        }
+      }
+    `;
+    runMutation(mutation, { id });
+  };
+
+  if (loading && (!data.getAllUsers.length && !data.getAllPosts.length && !data.getAllComments.length)) {
+    return <div style={{ padding: "20px" }}>Loading data from GraphQL API...</div>;
+  }
 
   return (
     <div style={{ padding: "20px", fontFamily: "sans-serif" }}>
       <h1>GraphQL Lab 1 API Sandbox</h1>
+      {error && <div style={{ color: "red", padding: "10px", border: "1px solid red", marginBottom: "20px" }}>Error: {error}</div>}
       <hr />
 
       {/* Users Section */}
@@ -162,7 +200,7 @@ export default function App() {
           {data.getAllUsers.map((u) => (
             <li key={u.id} style={{ margin: "10px 0" }}>
               <strong>{u.name}</strong> ({u.email}) - ID: {u.id}{" "}
-              <button onClick={() => deleteUser({ variables: { id: u.id } })}>Delete</button>
+              <button onClick={() => handleDeleteUser(u.id)}>Delete</button>
             </li>
           ))}
         </ul>
@@ -199,7 +237,7 @@ export default function App() {
               {p.content}
               <br />
               <small>Author: {p.user?.name || "Unknown"} (ID: {p.user?.id})</small>{" "}
-              <button onClick={() => deletePost({ variables: { id: p.id } })}>Delete</button>
+              <button onClick={() => handleDeletePost(p.id)}>Delete</button>
             </li>
           ))}
         </ul>
@@ -246,7 +284,7 @@ export default function App() {
               <small>
                 By {c.user?.name || "Unknown"} on Post "{c.post?.title || "Unknown"}" (ID: {c.post?.id})
               </small>{" "}
-              <button onClick={() => deleteComment({ variables: { id: c.id } })}>Delete</button>
+              <button onClick={() => handleDeleteComment(c.id)}>Delete</button>
             </li>
           ))}
         </ul>
